@@ -50,6 +50,13 @@ public partial class MainWindow : Window
         _inspectorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _inspectorTimer.Tick += OnInspectorTick;
         InitializeComponent();
+        PhotoLarge.IsEnabled = PortableAi.LargeAvailable;
+        if (!PhotoLarge.IsEnabled) PhotoLarge.Content = "Qwen 2B · modelo no instalado";
+        if (PortableAi.Included)
+        {
+            PreparePhotoButton.Visibility = PrepareDocButton.Visibility = DocModel.Visibility = Visibility.Collapsed;
+            DocAi.Content = "Usar IA integrada · sin conexión";
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -61,12 +68,38 @@ public partial class MainWindow : Window
         _history = _photoHistory;
         _ready = true;
         UpdateModeAppearance();
-        ExifStatus.Text = ExifMetadataReader.IsAvailable ? "ExifTool disponible" : "ExifTool no encontrado";
+        LoadSettings();
         ExifTokenList.ItemsSource = ExifFields.All
             .Select(field => new ExifDisplay(field.Token, field.Label, "")).ToArray();
         LoadPresets();
         UpdateButtons();
         SetStatus(_presetProblem ?? "Añade archivos para preparar una tanda.", _presetProblem is not null);
+        try
+        {
+            if (RenameRecovery.Pending)
+            {
+                var response = MessageBox.Show(this,
+                    $"Se detectó un lote sin terminar. ¿Restaurar los nombres previos a la operación? Se comprobará la identidad de cada archivo. No se sobrescribirán destinos.\n\n{RenameRecovery.JournalPath}",
+                    "Recuperar lote interrumpido", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (response != MessageBoxResult.Yes)
+                {
+                    SetStatus("Recuperación pendiente. Vuelve a abrir RaspOdex para reintentar. Los cambios de nombre quedan bloqueados.", true);
+                    return;
+                }
+                SetBusy(true);
+                try
+                {
+                    var count = await Task.Run(RenameRecovery.Recover);
+                    SetStatus($"Recuperación verificada · {count} archivos.");
+                }
+                finally { SetBusy(false); }
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("No se pudo recuperar el lote", $"{ex.Message}\n\nRegistro en {RenameRecovery.JournalPath}\nVuelve a abrir RaspOdex para reintentar.");
+            return;
+        }
         var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (arguments.Length > 0)
             await AddPathsAsync(arguments);
@@ -116,7 +149,7 @@ public partial class MainWindow : Window
         RestoreMode(documents ? _documentState : _photoState);
         UpdateModeAppearance();
         ShowCurrentNames();
-        RequestPreview(documents ? "Modo documentos: añade PDF o DOCX y pulsa Analizar documentos." : "Modo fotos y multimedia: prepara tu tanda de archivos.");
+        RequestPreview(documents ? "Modo documentos: añade PDF, DOCX, TXT o imágenes para OCR y pulsa Analizar documentos." : "Modo fotos y multimedia: prepara tu tanda de archivos.");
     }
 
     private void UpdateModeAppearance()
@@ -128,7 +161,8 @@ public partial class MainWindow : Window
         PhotoQuickFields.Visibility = media; PhotoAutomaticButton.Visibility = media; LocationMenu.Visibility = media;
         PhotoModeButton.Style = _documentMode ? (Style)FindResource(typeof(Button)) : (Style)FindResource("PrimaryButton");
         DocumentModeButton.Style = _documentMode ? (Style)FindResource("PrimaryButton") : (Style)FindResource(typeof(Button));
-        InspectorPanel.Visibility = !_documentMode && FilesGrid.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        InspectorPanel.Visibility = _settings.Inspector && !_documentMode && FilesGrid.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTools();
         Title = _documentMode ? "RaspOdex · Documentos" : "RaspOdex · Fotos y multimedia";
     }
 
@@ -136,8 +170,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Añadir archivos a Renombra",
-            Filter = _documentMode ? "Documentos PDF y Word (*.pdf;*.docx)|*.pdf;*.docx|Todos los archivos|*.*" : "Todos los archivos|*.*",
+            Title = "Añadir archivos a RaspOdex",
+            Filter = _documentMode ? "Documentos (*.pdf;*.docx;*.txt;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.heic;*.heif;*.webp)|*.pdf;*.docx;*.txt;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.heic;*.heif;*.webp|Todos los archivos|*.*" : "Todos los archivos|*.*",
             Multiselect = true,
             CheckFileExists = true
         };
@@ -168,6 +202,13 @@ public partial class MainWindow : Window
         {
             var result = await Task.Run(() => ScanPaths(paths, recursive));
             skipped = result.Skipped;
+            if (!_documentMode && _files.Count == 0 && _documentFiles.Count == 0 && _settings.Documents &&
+                result.Files.Count > 0 && result.Files.All(f => DocumentAnalyzer.IsDocument(f.FullPath)))
+            {
+                SetBusy(false);
+                try { SwitchMode(true); CancelPreview(); }
+                finally { SetBusy(true); }
+            }
             var known = new HashSet<string>(_files.Select(file => file.FullPath), PathComparer);
             foreach (var file in result.Files)
             {
@@ -196,7 +237,7 @@ public partial class MainWindow : Window
                 : "No se encontraron archivos nuevos.", skipped > 0);
         }
 
-        RequestPreview(added == 0 ? StatusText.Text : skipped > 0 ? (_documentMode ? "Se omitieron archivos que no son PDF o DOCX, o rutas inaccesibles." : "Algunas rutas no se pudieron abrir.") : null);
+        RequestPreview(added == 0 ? StatusText.Text : skipped > 0 ? (_documentMode ? "Se omitieron archivos que no son PDF, DOCX, TXT o imágenes para OCR, o rutas inaccesibles." : "Algunas rutas no se pudieron abrir.") : null);
     }
 
     private static (List<FileItem> Files, int Skipped) ScanPaths(IReadOnlyList<string> paths, bool recursive)
@@ -364,46 +405,89 @@ public partial class MainWindow : Window
     private async void OnAnalyzePhotos(object sender, RoutedEventArgs e)
     {
         if (_busy || _documentMode) return;
-        var indices = Enumerable.Range(0, _files.Count).Where(i => PhotoVision.Supports(_files[i].FullPath)).ToArray();
-        if (indices.Length == 0) { SetStatus("Añade imágenes JPG, PNG, BMP o TIFF antes de analizarlas.", true); return; }
+        var indices = AnalysisIndices(sender == RetryMenu);
+        if (indices.Length == 0) { SetStatus("Añade JPG, PNG, BMP, TIFF, WebP o HEIC con un códec compatible.", true); return; }
         string? geminiKey = null;
+        bool detectScans = DetectScans.IsChecked == true;
+        if (detectScans && PhotoGemini.IsChecked == true)
+        {
+            SetStatus("Desmarca Gemini para detectar documentos localmente.", true);
+            return;
+        }
         if (PhotoGemini.IsChecked == true)
         {
             geminiKey = RequestGeminiKey($"Se enviarán a Google miniaturas de {indices.Length} imágenes.");
             if (geminiKey is null) return;
         }
+        bool large = PhotoLarge.IsChecked == true;
+        if (large && (geminiKey != null || !PortableAi.LargeAvailable))
+        {
+            SetStatus("Elige solo visión local y comprueba el modelo y proyector de IA/vision-2b.", true);
+            return;
+        }
+        var engine = geminiKey != null ? "Gemini" : large ? "Qwen 2B" : PortableAi.Included ? "Qwen 0.8B" : "Ollama local";
         var readText = PhotoReadText.IsChecked == true;
         CancelPreview(); SetBusy(true);
         var failures = 0;
         try
         {
+            _analysis = new CancellationTokenSource();
+            var token = _analysis.Token;
             for (var n = 0; n < indices.Length; n++)
             {
-                SetStatus($"Analizando imágenes {(geminiKey is null ? "localmente" : "con Gemini")} · {n + 1} de {indices.Length}…");
+                token.ThrowIfCancellationRequested();
+                ProgressCard.Visibility = Visibility.Visible;
+                BatchProgress.Maximum = indices.Length;
+                BatchProgress.Value = n;
+                BatchProgress.IsIndeterminate = n == 0;
+                ProgressLabel.Text = $"{(_documentMode ? "Documentos" : "Fotos")}  ·  {n + 1} de {indices.Length}  ·  {Path.GetFileName(_files[indices[n]].FullPath)}";
+                SetStatus($"Analizando imágenes · {engine} · {n + 1} de {indices.Length} · {Path.GetFileName(_files[indices[n]].FullPath)}");
                 var index = indices[n]; var path = _files[index].FullPath;
-                var result = await Task.Run(() => PhotoVision.AnalyzeAsync(path, readText, geminiKey));
+                if (detectScans)
+                {
+                    var doc = await Task.Run(() => DocumentAnalyzer.AnalyzeAsync(path,
+                        new(false, true, false, false, false, false, true, false), token));
+                    token.ThrowIfCancellationRequested();
+                    if (doc.Error.Length == 0 && doc.Fields.ContainsKey("tipo") && doc.SuggestedName.Length > 0)
+                    {
+                        var proposal = new PhotoVisionResult(doc.SuggestedName) { Snapshot = doc.Snapshot };
+                        _files[index] = _files[index] with { Vision = proposal, Document = null, MoveError = "" };
+                        continue;
+                    }
+                }
+                var result = await Task.Run(() => PhotoVision.AnalyzeAsync(path, readText, geminiKey, token, large));
                 if (result.Error.Length > 0) failures++;
-                _files[index] = _files[index] with { Vision = result };
+                _files[index] = _files[index] with { Vision = result, Document = null, MoveError = "" };
             }
             _ready = false;
             SearchBox.Clear(); ReplacementBox.Clear(); RegexCheck.IsChecked = false;
             ExtensionCheck.IsChecked = false; NumberCheck.IsChecked = false; CaseBox.SelectedIndex = 0;
-            TemplateBox.Text = "{imagen}_{nombre}"; UniqueCheck.IsChecked = true; _ready = true;
+            TemplateBox.Text = "{imagen}"; UniqueCheck.IsChecked = true; _ready = true;
             ShowCurrentNames();
         }
-        catch (Exception ex) { ShowError("No se completó el análisis visual", ex.Message); }
-        finally { _ready = true; SetBusy(false); }
+        catch (OperationCanceledException) { SetStatus("Análisis cancelado."); return; }
+        catch (Exception ex) { ShowError("No se completó el análisis visual", ex.Message); return; }
+        finally
+        {
+            _analysis?.Dispose();
+            _analysis = null;
+            ProgressCard.Visibility = Visibility.Collapsed;
+            BatchProgress.IsIndeterminate = false;
+            _ready = true;
+            SetBusy(false);
+            RequestPreview();
+        }
         var ignored = _files.Count - indices.Length;
-        RequestPreview(failures > 0 ? $"No se pudieron analizar {failures} imágenes; revisa sus errores." :
-            ignored > 0 ? $"Analizadas {indices.Length} imágenes; {ignored} archivos tienen otro formato." :
-            $"Analizadas {indices.Length} imágenes. Revisa cada propuesta; la IA puede equivocarse.");
+        var firstError = indices.Select(i => _files[i].Vision?.Error).FirstOrDefault(error => !string.IsNullOrEmpty(error));
+        RequestPreview($"{engine} · {indices.Length - failures} propuestas · {failures} fallos de análisis · {ignored} omitidos. " +
+            (firstError ?? "Revisa las propuestas antes de aplicar."));
     }
 
     private void OnEditPhotoDescription(object sender, RoutedEventArgs e)
     {
         if (FilesGrid.SelectedItem is not DisplayRow selected) { SetStatus("Selecciona una imagen analizada.", true); return; }
         var index = _files.FindIndex(file => PathComparer.Equals(file.FullPath, selected.Row.File.FullPath));
-        if (index < 0 || _files[index].Vision is not { Error.Length: 0 } result)
+        if (index < 0 || _files[index].Vision is not { Snapshot: not null } result)
         { SetStatus("Analiza primero la imagen seleccionada.", true); return; }
         var dialog = new Window { Owner = this, Title = "Editar descripción", Width = 480, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Background, Foreground = Foreground, ResizeMode = ResizeMode.NoResize };
@@ -414,7 +498,7 @@ public partial class MainWindow : Window
         var accept = new Button { Content = "Aplicar", HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
         accept.Click += (_, _) => dialog.DialogResult = true; panel.Children.Add(accept); dialog.Content = panel;
         if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(input.Text)) return;
-        _files[index] = _files[index] with { Vision = result with { Description = input.Text.Trim().Replace(' ', '_') } };
+        _files[index] = _files[index] with { Vision = result with { Manual = true, Error = "", Description = input.Text.Trim().Replace(' ', '_') } };
         RequestPreview("Descripción actualizada. Revisa la vista previa.");
     }
 
@@ -445,7 +529,7 @@ public partial class MainWindow : Window
     {
         if (FilesGrid.SelectedItem is not DisplayRow selected) { SetStatus("Selecciona un documento analizado.", true); return; }
         var index = _files.FindIndex(file => PathComparer.Equals(file.FullPath, selected.Row.File.FullPath));
-        if (index < 0 || _files[index].Document is not { Error.Length: 0 } analysis || analysis.Fields.Count == 0)
+        if (index < 0 || _files[index].Document is not { } analysis || analysis.Fields.Count == 0)
         { SetStatus("Analiza primero el documento seleccionado para ver sus datos.", true); return; }
         var options = DocumentOptions();
         var dialog = new Window { Owner = this, Title = "Elegir datos para este documento", Width = 560, Height = 460,
@@ -470,17 +554,18 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         bool Chosen(string key) => boxes.TryGetValue(key, out var box) && box.IsChecked == true;
         var chosen = new DocumentPreferences(Chosen("organismo"), Chosen("tipo"), Chosen("asunto"), Chosen("persona"), Chosen("referencia"), Chosen("identificador"), Chosen("fecha"), false);
-        _files[index] = _files[index] with { Document = analysis with { SuggestedName = DocumentAnalyzer.BuildName(analysis.Fields, chosen) } };
+        var suggestion = DocumentAnalyzer.BuildName(analysis.Fields, chosen);
+        _files[index] = _files[index] with { Document = analysis with { SuggestedName = suggestion, Error = suggestion.Length == 0 ? "Selecciona al menos un dato identificativo." : "" } };
         RequestPreview("Propuesta actualizada. Revisa el nuevo nombre antes de renombrar.");
     }
 
     private async void OnAnalyzeDocuments(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        var indices = Enumerable.Range(0, _files.Count).Where(i => DocumentAnalyzer.Supports(_files[i].FullPath)).ToArray();
+        var indices = AnalysisIndices(sender == RetryMenu);
         if (indices.Length == 0)
         {
-            SetStatus("Añade documentos PDF o DOCX antes de analizarlos.", true);
+            SetStatus("Añade documentos PDF, DOCX, TXT o imágenes para OCR antes de analizarlos.", true);
             return;
         }
         string? geminiKey = null;
@@ -489,22 +574,36 @@ public partial class MainWindow : Window
             geminiKey = RequestGeminiKey($"Se enviará a Google texto extraído de {indices.Length} documentos (hasta 12.000 caracteres por documento).");
             if (geminiKey is null) return;
         }
+        if (!int.TryParse(FirstPage.Text, out var first) || !int.TryParse(LastPage.Text, out var last)
+            || first < 1 || last < first || last - first >= 100)
+        {
+            SetStatus("Elige un intervalo de 1 a 100 páginas en orden ascendente.", true);
+            return;
+        }
         CancelPreview();
         SetBusy(true);
         var failures = 0;
         var fallback = 0;
-        var preferences = DocumentOptions() with { GeminiKey = geminiKey };
+        var preferences = DocumentOptions() with { GeminiKey = geminiKey, FirstPage = first, LastPage = last };
         try
         {
+            _analysis = new CancellationTokenSource();
+            var token = _analysis.Token;
             for (var n = 0; n < indices.Length; n++)
             {
-                SetStatus($"Analizando documentos {(geminiKey is null ? "localmente" : "con Gemini")} · {n + 1} de {indices.Length}…");
+                token.ThrowIfCancellationRequested();
+                ProgressCard.Visibility = Visibility.Visible;
+                BatchProgress.Maximum = indices.Length;
+                BatchProgress.Value = n;
+                BatchProgress.IsIndeterminate = n == 0;
+                ProgressLabel.Text = $"{(_documentMode ? "Documentos" : "Fotos")}  ·  {n + 1} de {indices.Length}  ·  {Path.GetFileName(_files[indices[n]].FullPath)}";
+                SetStatus($"Analizando documentos {(geminiKey is null ? "localmente" : "con Gemini")} · {n + 1} de {indices.Length} · {Path.GetFileName(_files[indices[n]].FullPath)}");
                 var index = indices[n];
                 var path = _files[index].FullPath;
-                var result = await Task.Run(() => DocumentAnalyzer.AnalyzeAsync(path, preferences));
+                var result = await Task.Run(() => DocumentAnalyzer.AnalyzeAsync(path, preferences, token));
                 if (result.Error.Length > 0) failures++;
                 if (result.Method.Contains("IA local no disponible", StringComparison.Ordinal)) fallback++;
-                _files[index] = _files[index] with { Document = result };
+                _files[index] = _files[index] with { Document = result, MoveError = "" };
             }
             _ready = false;
             SearchBox.Clear(); ReplacementBox.Clear(); RegexCheck.IsChecked = false;
@@ -514,12 +613,22 @@ public partial class MainWindow : Window
             _ready = true;
             ShowCurrentNames();
         }
-        catch (Exception ex) { ShowError("No se completó el análisis", ex.Message); }
-        finally { _ready = true; SetBusy(false); }
+        catch (OperationCanceledException) { SetStatus("Análisis cancelado."); return; }
+        catch (Exception ex) { ShowError("No se completó el análisis", ex.Message); return; }
+        finally
+        {
+            _analysis?.Dispose();
+            _analysis = null;
+            ProgressCard.Visibility = Visibility.Collapsed;
+            BatchProgress.IsIndeterminate = false;
+            _ready = true;
+            SetBusy(false);
+            RequestPreview();
+        }
         var ignored = _files.Count - indices.Length;
         RequestPreview(failures > 0 ? $"No se pudieron analizar {failures} documentos; consulta el resultado de cada fila." :
             fallback > 0 ? $"IA local no disponible en {fallback} documentos: se usaron reglas locales. Revisa las propuestas." :
-            ignored > 0 ? $"Analizados {indices.Length} documentos; {ignored} archivos no son PDF o DOCX." :
+            ignored > 0 ? $"Analizados {indices.Length} documentos; {ignored} archivos no son PDF, DOCX, TXT o imágenes para OCR." :
             $"Analizados {indices.Length} documentos. Revisa las propuestas antes de renombrar.");
     }
 
@@ -1085,7 +1194,7 @@ public partial class MainWindow : Window
         if (!_ready || _updatingGrid)
             return;
 
-        var file = !_busy && ExifExpander.IsExpanded && FilesGrid.SelectedItem is DisplayRow selected
+        var file = _settings.Inspector && !_busy && ExifExpander.IsExpanded && FilesGrid.SelectedItem is DisplayRow selected
             ? _files.Find(item => PathComparer.Equals(item.FullPath, selected.Row.File.FullPath))
             : null;
 
@@ -1192,12 +1301,22 @@ public partial class MainWindow : Window
         _previewReady = false;
     }
 
+    private void ScopeChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+
+    private RenameRow[] ReadyRows()
+    {
+        var selection = ScopeBox.SelectedIndex == 1 ? SelectedPaths() : null;
+        return _preview.Where(row => row.Status == RenameStatus.Ready &&
+            (selection == null || selection.Contains(row.File.FullPath))).ToArray();
+    }
+
     private async void OnApply(object sender, RoutedEventArgs e)
     {
         if (!ApplyButton.IsEnabled)
             return;
 
-        var preview = _preview;
+        if (ScopeBox.SelectedIndex == 2) { await ResolveUnknownAsync(); return; }
+        var preview = ReadyRows();
         SetBusy(true);
         SetStatus("Renombrando archivos…");
         var failed = false;
@@ -1206,8 +1325,10 @@ public partial class MainWindow : Window
             var moves = await Task.Run(() => RenameEngine.Apply(preview));
             _history.Push(moves);
             UpdatePaths(moves.ToDictionary(move => move.Source, move => move.Destination, PathComparer));
-            ResetRules();
-            ShowCurrentNames();
+            var changed = moves.Select(move => move.Source).ToHashSet(PathComparer);
+            ShowRows(_preview.Select((row, index) => changed.Contains(row.File.FullPath)
+                ? new RenameRow(_files[index], Path.GetFileName(_files[index].FullPath), RenameStatus.Unchanged, "Completado")
+                : row).ToArray());
             SetStatus(moves.Count == 1 ? "Se renombró 1 archivo." : $"Se renombraron {moves.Count} archivos.");
         }
         catch (Exception ex)
@@ -1217,12 +1338,11 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _previewReady = false;
+            _previewReady = !failed;
             SetBusy(false);
         }
 
-        if (failed)
-            RequestPreview();
+        RequestPreview(failed ? null : $"Se renombraron {preview.Length} archivos.");
     }
 
     private async void OnUndo(object sender, RoutedEventArgs e)
@@ -1233,19 +1353,21 @@ public partial class MainWindow : Window
         CancelPreview();
         SetBusy(true);
         SetStatus("Restaurando nombres originales…");
-        var failed = false;
+
         try
         {
             await Task.Run(() => RenameEngine.Undo(moves));
             _history.Pop();
-            UpdatePaths(moves.ToDictionary(move => move.Destination, move => move.Source, PathComparer));
-            ResetRules();
+            var reversed = moves.ToDictionary(move => move.Destination, move => move.Source, PathComparer);
+            for (var i = 0; i < _files.Count; i++)
+                if (reversed.TryGetValue(_files[i].FullPath, out var original))
+                    _files[i] = _files[i] with { FullPath = original, Completed = false, MoveError = "" };
             ShowCurrentNames();
             SetStatus(moves.Count == 1 ? "Se restauró 1 nombre." : $"Se restauraron {moves.Count} nombres.");
         }
         catch (Exception ex)
         {
-            failed = true;
+
             ShowError("Error al deshacer", ex.Message);
         }
         finally
@@ -1253,8 +1375,7 @@ public partial class MainWindow : Window
             SetBusy(false);
         }
 
-        if (failed)
-            RequestPreview();
+        RequestPreview();
     }
 
     private void UpdatePaths(IReadOnlyDictionary<string, string> names)
@@ -1263,7 +1384,7 @@ public partial class MainWindow : Window
         {
             var file = _files[index];
             if (names.TryGetValue(file.FullPath, out var newPath))
-                _files[index] = file with { FullPath = newPath };
+                _files[index] = file with { FullPath = newPath, Completed = true, MoveError = "" };
         }
     }
 
@@ -1298,11 +1419,11 @@ public partial class MainWindow : Window
         if (ready > 0)
             counts.Add(ready == 1 ? "1 cambio" : $"{ready} cambios");
         if (errors > 0)
-            counts.Add(errors == 1 ? "1 error" : $"{errors} errores");
+            counts.Add(errors == 1 ? "1 error" : $"{errors} errores de vista previa");
         CountText.Text = string.Join(" · ", counts);
         EmptyState.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FilesGrid.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        InspectorPanel.Visibility = _documentMode ? Visibility.Collapsed : FilesGrid.Visibility;
+        InspectorPanel.Visibility = !_settings.Inspector || _documentMode ? Visibility.Collapsed : FilesGrid.Visibility;
         UpdateButtons();
         RefreshInspector();
     }
@@ -1322,6 +1443,7 @@ public partial class MainWindow : Window
         if (!_ready)
             return;
 
+        ScopeBox.IsEnabled = !_busy;
         ModeSelector.IsEnabled = !_busy;
         FilesToolbar.IsEnabled = !_busy;
         RulesPanel.IsEnabled = !_busy;
@@ -1332,8 +1454,15 @@ public partial class MainWindow : Window
         ClearButton.IsEnabled = _files.Count > 0;
         UndoButton.IsEnabled = !_busy && _history.Count > 0;
 
-        var changes = _previewReady ? _preview.Count(row => row.Status == RenameStatus.Ready) : 0;
-        ApplyButton.IsEnabled = !_busy && changes > 0 && !_preview.Any(row => row.Status == RenameStatus.Error);
+        if (ScopeBox.SelectedIndex == 2)
+        {
+            var count = Unidentified().Length;
+            ApplyButton.IsEnabled = !_busy && count > 0;
+            ApplyButton.Content = $"Elegir destino… ({count})";
+            return;
+        }
+        var changes = _previewReady ? ReadyRows().Length : 0;
+        ApplyButton.IsEnabled = !_busy && changes > 0;
         ApplyButton.Content = changes == 0 ? "Renombrar" : $"Renombrar ({changes})";
     }
 
@@ -1376,7 +1505,7 @@ public partial class MainWindow : Window
         {
             RenameStatus.Ready => "Listo",
             RenameStatus.Error => string.IsNullOrWhiteSpace(Row.Detail) ? "Error" : Row.Detail,
-            _ => "Sin cambios"
+            _ => Row.File.Completed ? "Completado" : "Sin cambios"
         };
         public Brush StatusColor => Row.Status switch
         {

@@ -1,0 +1,53 @@
+record FileStamp { public static FileStamp Capture(string p)=>new(); }
+class FakeClient { public Task<HttpResponseMessage> PostAsJsonAsync(string p,object o,CancellationToken t)=>throw new Exception("Unexpected Ollama"); }
+static class PhotoOcr {public static Task<string> ReadAsync(string p,CancellationToken t)=>throw new Exception();}
+static class PortableAi {
+ public static bool Included=>true;
+ public static Task<string> GenerateAsync(object o,string s,CancellationToken t){Probe.local++;return Task.FromResult("{\"descripcion\":\"caja\"}");}
+}
+static class LocalDocumentAi {
+ public static Task<Dictionary<string,string>> ExtractAsync(string s,string m,CancellationToken t){Probe.local++;return Task.FromResult(new Dictionary<string,string>());}
+}
+static class GeminiAi {
+ public static Task<string> GenerateAsync(string k,string p,byte[]? b,CancellationToken t){
+  Probe.remote++;
+  if(Probe.mode=="fail")throw new HttpRequestException("synthetic");
+  return Task.FromResult("");
+ }
+ public static async Task<Dictionary<string,string>> ExtractDocumentAsync(string s,string key,CancellationToken t){
+  using var parsed=JsonDocument.Parse(await GenerateAsync(key,s,null,t));return new();
+ }
+}
+class Probe {
+ public static int remote,local,prompt;
+ public static string mode="";
+ static int[] indices=[0,1];
+ static string? RequestGeminiKey(string disclosure){prompt++;return mode=="cancel"?null:"dummy";}
+ static bool HasUsefulEvidence(string s)=>true;
+ static async Task<DocumentAnalysis> Analyze(DocumentPreferences preferences){
+  string text="Factura de prueba",method="synthetic";
+  var fields=new Dictionary<string,string>();
+  var cancellationToken=CancellationToken.None;
+  DOC_BLOCK
+  return new("continued","","");
+ }
+ static async Task Run(bool photos){
+  var PhotoGemini=new {IsChecked=mode!="local"};var DocGemini=PhotoGemini;
+  if(photos){
+   PHOTO_GATE
+   var r=await PhotoVision.AnalyzeAsync("fake.jpg",false,geminiKey);
+   if(mode!="local"&&(r.Description!=""||r.Error==""))throw new Exception("photo");
+  }else{
+   DOC_GATE
+   var r=await Analyze(new(true,true,true,false,false,false,false,true,GeminiKey:geminiKey));
+   if(mode!="local"&&(r.SuggestedName!=""||r.Error==""))throw new Exception("doc");
+  }
+ }
+ static async Task Main(){
+  foreach(bool photo in new[]{true,false})foreach(string m in new[]{"cancel","local","fail","empty"}){
+   mode=m;remote=local=prompt=0;await Run(photo);
+   if(remote!=(m is "fail" or "empty"?1:0)||local!=(m=="local"?1:0)||prompt!=(m=="local"?0:1))throw new Exception(m);
+   Console.WriteLine($"PASS {(photo?"photo":"doc")} {m} prompt={prompt} mockRemote={remote} mockLocal={local}");
+  }
+ }
+}

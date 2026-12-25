@@ -14,15 +14,16 @@ namespace Renombra.Core;
 
 public sealed record DocumentAnalysis(string SuggestedName, string Summary, string Method, string Error = "")
 {
+    [System.Text.Json.Serialization.JsonInclude]
     internal FileStamp? Snapshot { get; init; }
     public IReadOnlyDictionary<string, string> Fields { get; init; } = new Dictionary<string, string>();
 }
 
-public sealed record DocumentPreferences(bool Organization, bool Type, bool Subject, bool Person, bool Reference, bool Identifier, bool Date, bool UseAi, string Model = "qwen3:1.7b", string? GeminiKey = null);
+public sealed record DocumentPreferences(bool Organization, bool Type, bool Subject, bool Person, bool Reference, bool Identifier, bool Date, bool UseAi, string Model = "qwen3:1.7b", string? GeminiKey = null,
+    int FirstPage = 1, int LastPage = 3);
 
 public static class DocumentAnalyzer
 {
-    private const int PageLimit = 3;
     private const int MaxText = 100_000;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
@@ -36,19 +37,26 @@ public static class DocumentAnalyzer
         "www", "http", "https", "com", "info", "email", "telefono", "teléfono", "dirección", "direccion"
     };
 
-    public static bool Supports(string path) => Path.GetExtension(path).ToLowerInvariant() is ".pdf" or ".docx";
+    public static bool IsDocument(string path) => Path.GetExtension(path).ToLowerInvariant() is ".pdf" or ".docx" or ".txt";
+    public static bool Supports(string path) => IsDocument(path) || PhotoVision.Supports(path);
 
     public static async Task<DocumentAnalysis> AnalyzeAsync(string path, DocumentPreferences preferences, CancellationToken cancellationToken = default)
     {
         try
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (!Supports(path)) return new("", "", "", "Solo se admiten PDF y DOCX en esta prueba.");
+            if (!Supports(path)) return new("", "", "", "Selecciona PDF, DOCX, TXT o una imagen para OCR.");
             var snapshot = FileStamp.Capture(path);
-            var (text, method) = ext == ".pdf" ? await ReadPdfAsync(path, cancellationToken) : (ReadDocx(path), "Texto de Word");
+            var (text, method) = ext switch
+            {
+                ".pdf" => await ReadPdfAsync(path, preferences, cancellationToken),
+                ".txt" => (await ReadPlainTextAsync(path, cancellationToken), "Texto de TXT"),
+                ".docx" => (ReadDocx(path), "Texto de Word"),
+                _ => (await PhotoOcr.ReadAsync(path, cancellationToken), "OCR de imagen")
+            };
             cancellationToken.ThrowIfCancellationRequested();
             if (FileStamp.Capture(path) != snapshot) return new("", "", method, "El documento cambió durante el análisis; vuelve a analizarlo.");
-            if (Words.Matches(text).Count < 3)
+            if (!Words.IsMatch(text))
                 return new("", "", method, "No se encontró suficiente texto para proponer un nombre. Comprueba el documento o el OCR.");
             var fields = ExtractLocalFields(text);
             if (preferences.UseAi || preferences.GeminiKey is not null)
@@ -56,7 +64,9 @@ public static class DocumentAnalyzer
                 try
                 {
                     var aiFields = preferences.GeminiKey is not null ? await GeminiAi.ExtractDocumentAsync(text, preferences.GeminiKey, cancellationToken) : await LocalDocumentAi.ExtractAsync(text, preferences.Model, cancellationToken);
-                    foreach (var field in aiFields) fields[field.Key] = field.Value;
+                    foreach (var field in aiFields)
+                        if (!fields.ContainsKey(field.Key) && HasUsefulEvidence(field.Value))
+                            fields[field.Key] = field.Value;
                     method += preferences.GeminiKey is null ? " · IA local" : " · Gemini en línea";
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
@@ -68,6 +78,11 @@ public static class DocumentAnalyzer
             }
             if (FileStamp.Capture(path) != snapshot) return new("", "", method, "El documento cambió durante el análisis; vuelve a analizarlo.");
             var suggestion = BuildName(fields, preferences);
+            if (suggestion.Length == 0)
+                return new("", "", method, "Sin datos identificativos seleccionados. Se conserva el nombre original. Revisa el texto o selecciona otros campos.")
+                    { Fields = fields, Snapshot = snapshot };
+            var details = suggestion.Split('_', StringSplitOptions.RemoveEmptyEntries).Length;
+            method += details == 1 ? " · Una pista identificativa; revisa la propuesta" : " · Varias pistas identificativas";
             return new(suggestion, text.Length <= 500 ? text : text[..500] + "…", method) { Snapshot = snapshot, Fields = fields };
         }
         catch (OperationCanceledException) { throw; }
@@ -97,7 +112,13 @@ public static class DocumentAnalyzer
                 ? fields[x.Item1].Replace(privateId, "", StringComparison.OrdinalIgnoreCase).Trim()
                 : fields[x.Item1].Trim())
             .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return parts.Length == 0 ? "Documento" : string.Join("_", parts);
+        return string.Join("_", parts);
+    }
+
+    private static bool HasUsefulEvidence(string value)
+    {
+        string[] generic = ["documento", "fecha", "nombre", "referencia", "asunto", "empresa", "organismo", "tipo", "desconocido", "sin datos"];
+        return !generic.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
     private static Dictionary<string, string> ExtractLocalFields(string text)
@@ -111,6 +132,9 @@ public static class DocumentAnalyzer
         if (type.Success) fields["tipo"] = type.Value;
         var subject = Regex.Match(source, @"(?im)\b(jubilaci[oó]n|vida laboral|incapacidad|electricidad|licencia de obras|prestaci[oó]n por desempleo)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         if (subject.Success) fields["asunto"] = subject.Value;
+        var title = Regex.Match(source, @"(?im)^\s*(?:asunto|título|titulo)\s*:\s*(?<v>[^\r\n]{3,80})$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        if (title.Success && HasUsefulEvidence(title.Groups["v"].Value))
+            fields["asunto"] = title.Groups["v"].Value.Trim();
         var person = Regex.Match(source, @"(?im)^\s*(?:nombre y apellidos|interesado|titular)\s*[:\-]\s*(?<v>[^\r\n]{3,70})", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         if (person.Success) fields["persona"] = person.Groups["v"].Value.Trim();
         var reference = Regex.Match(source, @"(?i)\b(?:expediente|referencia|n[uú]mero de factura)\s*[:#\-]?\s*(?<v>[A-Z0-9][A-Z0-9/\-]{2,35})", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -119,7 +143,25 @@ public static class DocumentAnalyzer
         if (identifier.Success) fields["identificador"] = identifier.Groups["v"].Value;
         var date = Regex.Match(source, @"\b(?:\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         if (date.Success) fields["fecha"] = date.Value;
+        var taxNotice = Regex.Match(source, @"(?i)\bavis\s+d[’' ]?imp[oô](?:t|sition)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        if (taxNotice.Success)
+        {
+            fields["tipo"] = "Avis fiscal";
+            var year = Regex.Match(source, @"(?i)\b(?:revenus|exercice|ann[eé]e)\s+(?:de\s+|sur\s+les\s+)?((?:19|20)\d{2})\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            if (year.Success) fields["asunto"] = year.Groups[1].Value;
+        }
         return fields;
+    }
+
+    private static async Task<string> ReadPlainTextAsync(string path, CancellationToken token)
+    {
+        using var reader = new StreamReader(path, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+        var buffer = new char[MaxText];
+        int count = await reader.ReadBlockAsync(buffer.AsMemory(), token);
+        var text = new string(buffer, 0, count);
+        if (text.Any(c => char.IsControl(c) && !char.IsWhiteSpace(c)))
+            throw new InvalidDataException("El TXT contiene datos binarios.");
+        return text;
     }
 
     private static string ReadDocx(string path)
@@ -141,14 +183,16 @@ public static class DocumentAnalyzer
         return text.ToString();
     }
 
-    private static async Task<(string Text, string Method)> ReadPdfAsync(string path, CancellationToken token)
+    private static async Task<(string Text, string Method)> ReadPdfAsync(string path, DocumentPreferences options, CancellationToken token)
     {
         var pages = new List<(int Number, string Text)>();
         int total;
         using (var pdf = PdfDocument.Open(path))
         {
             total = pdf.NumberOfPages;
-            for (var i = 1; i <= Math.Min(total, PageLimit); i++)
+            if (options.FirstPage < 1 || options.FirstPage > total || options.LastPage < options.FirstPage)
+                throw new InvalidDataException($"Revisa las páginas seleccionadas. Este PDF tiene {total} páginas.");
+            for (var i = options.FirstPage; i <= Math.Min(total, options.LastPage); i++)
             {
                 token.ThrowIfCancellationRequested();
                 pages.Add((i, ContentOrderTextExtractor.GetText(pdf.GetPage(i))));
@@ -160,34 +204,41 @@ public static class DocumentAnalyzer
         {
             token.ThrowIfCancellationRequested();
             string pageText = page.Text;
-            if (Words.Matches(pageText).Count < 5)
+            if (Words.Matches(pageText).Count < 3)
             {
-                pageText = await OcrPdfPageAsync(path, page.Number, token);
-                usedOcr = true;
+                try
+                {
+                    var recognized = await OcrPdfPageAsync(path, page.Number, token);
+                    if (Words.Matches(recognized).Count > Words.Matches(pageText).Count)
+                    {
+                        pageText = recognized;
+                        usedOcr = true;
+                    }
+                }
+                catch (Exception ex) when (Words.IsMatch(pageText) && ex is (IOException or System.ComponentModel.Win32Exception))
+                {
+                    // The digital caption remains available if the optional OCR fails.
+                }
             }
             text.AppendLine(pageText);
             if (text.Length >= MaxText) break;
         }
-        return (text.ToString(), (usedOcr ? "PDF con OCR" : "Texto de PDF") + $" · {Math.Min(total, PageLimit)} de {total} páginas");
+        return (text.ToString(), (usedOcr ? "PDF con OCR" : "Texto de PDF") + $" · {pages.Count} de {total} páginas");
     }
 
     private static async Task<string> OcrPdfPageAsync(string path, int page, CancellationToken token)
     {
-        var localTesseract = Path.Combine(AppContext.BaseDirectory, "tools", "tesseract", "tesseract.exe");
-        var tesseract = File.Exists(localTesseract) ? localTesseract : FindExecutable("tesseract.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tesseract-OCR", "tesseract.exe"));
-        var renderer = FindPdfRenderer();
-        if (tesseract is null || renderer is null)
-            throw new IOException("Para leer PDF escaneados se necesitan Tesseract (español) y pdftoppm. Consulta la guía de la versión de prueba.");
+#if STORE_BUILD
+        return await PhotoOcr.ReadPdfAsync(path, page, token);
+    }
+#else
         var dir = Path.Combine(Path.GetTempPath(), "RaspOdex-OCR-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            var prefix = Path.Combine(dir, "pagina");
-            await RunAsync(renderer, ["-f", page.ToString(), "-l", page.ToString(), "-r", "150", "-scale-to", "2200", "-png", "-singlefile", path, prefix], token);
-            var bundledData = Path.Combine(AppContext.BaseDirectory, "tools", "tesseract", "tessdata");
-            return tesseract == localTesseract
-                ? await RunAsync(tesseract, [prefix + ".png", "stdout", "--tessdata-dir", bundledData, "-l", "spa+eng", "--psm", "3"], token)
-                : await RunAsync(tesseract, [prefix + ".png", "stdout", "-l", "spa+eng", "--psm", "3"], token);
+            var image = Path.Combine(dir, "pagina.png");
+            await RenderPageAsync(path, page, image, token);
+            return await PhotoOcr.RunAsync(image, token, "3");
         }
         finally
         {
@@ -195,20 +246,12 @@ public static class DocumentAnalyzer
         }
     }
 
-    private static string? FindPdfRenderer()
+    private static async Task RenderPageAsync(string path, int number, string destination, CancellationToken token)
     {
-        return FindExecutable("pdftoppm.exe", Path.Combine(AppContext.BaseDirectory, "tools", "poppler", "Library", "bin", "pdftoppm.exe"));
-    }
-
-    private static string? FindExecutable(string name, string preferred)
-    {
-        if (File.Exists(preferred)) return preferred;
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            try { var path = Path.Combine(dir.Trim('"'), name); if (File.Exists(path)) return path; }
-            catch (ArgumentException) { }
-        }
-        return null;
+        var converter = Path.Combine(AppContext.BaseDirectory, "tools", "poppler", "Library", "bin", "pdftoppm.exe");
+        var page = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await RunAsync(converter, ["-f", page, "-l", page, "-singlefile", "-scale-to", "2200",
+            "-png", Path.GetFullPath(path), Path.ChangeExtension(destination, null)], token);
     }
 
     private static async Task<string> RunAsync(string executable, string[] arguments, CancellationToken token)
@@ -227,6 +270,8 @@ public static class DocumentAnalyzer
         if (process.ExitCode != 0) throw new IOException("La herramienta de lectura no pudo procesar la página. " + (error.Length > 300 ? error[..300] : error));
         return output;
     }
+
+#endif
 
     public static string Suggest(string text)
     {

@@ -2,8 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>RaspOdex</AssemblyName>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <Version>1.4.0</Version>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Version>1.5.0-preview.1</Version>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -15,11 +15,27 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="RaspOdex.ico" />
+    <Resource Include="Folder3D.png" />
+    <Resource Include="RaspOdex.png" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(StoreBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);STORE_BUILD</DefineConstants>
+    <Version>1.5.0-beta.3</Version>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(StoreBuild)' == 'true'">
+    <Compile Remove="Core/ExifMetadataReader.cs;Core/PhotoOcr.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(StoreBuild)' != 'true'">
+    <Compile Remove="Store/**/*.cs" />
     <Content Include="..\..\tools\exiftool\**\*">
       <Link>tools\exiftool\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
+  </ItemGroup>
+  <Import Project="Support.props.user" Condition="Exists('Support.props.user')" />
+  <ItemGroup Condition="'$(SupportEmail)' != ''">
+    <AssemblyMetadata Include="SupportEmail" Value="$(SupportEmail)" />
   </ItemGroup>
 </Project>

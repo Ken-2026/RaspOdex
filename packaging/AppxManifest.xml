@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap rescap">
+  <Identity Name="RaspOdex.LocalBeta" Publisher="CN=RaspOdex Local Beta" Version="1.5.0.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>RaspOdex Beta</DisplayName>
+    <PublisherDisplayName>RaspOdex</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources><Resource Language="es-ES"/></Resources>
+  <Applications>
+    <Application Id="RaspOdex" Executable="RaspOdex.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="RaspOdex Beta" Description="Organiza y renombra fotos y documentos en tu equipo."
+          BackgroundColor="#101C30" Square150x150Logo="Assets\Tile.png" Square44x44Logo="Assets\Icon.png"/>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>

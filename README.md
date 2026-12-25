@@ -2,6 +2,10 @@
 
 > **Rama de desarrollo:** los modos de análisis visual y de documentos de esta rama son experimentales. La versión descargable y probada para fotos sigue siendo [1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0). Consulta [el estado de las pruebas](docs/ESTADO-IA-EXPERIMENTAL.md) antes de ejecutar este código.
 
+## Novedades de la beta 1.5.0-beta.3
+
+En **Ajustes** puedes elegir el modo sencillo o normal y guardar tus preferencias. La beta también incorpora detección de documentos, OCR local, mejoras en el análisis de fotos y recuperación de lotes interrumpidos. Consulta [los cambios, las pruebas y los límites conocidos](docs/BETA-1.5.md) antes de usarla con archivos importantes.
+
 ![Ilustración de RaspOdex: una carpeta azul con su símbolo y fotografías](docs/imagenes/raspodex-portada.png)
 
 **Tus fotos tienen una historia. Dales un nombre que te ayude a encontrarlas.**

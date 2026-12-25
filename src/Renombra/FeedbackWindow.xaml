@@ -1,0 +1,44 @@
+<Window x:Class="Renombra.FeedbackWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ajustes · Contactar con el desarrollador" Icon="RaspOdex.ico"
+        Background="{StaticResource Canvas}" Foreground="{StaticResource Ink}"
+        Width="670" Height="640" MinHeight="460" MinWidth="490"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontSize="15">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource Steel}" Padding="24,18">
+            <StackPanel>
+                <TextBlock Text="Contactar con el desarrollador" FontWeight="SemiBold" FontSize="23"/>
+                <TextBlock x:Name="ContextLabel" Foreground="{StaticResource Muted}" Margin="0,5,0,0"/>
+            </StackPanel>
+        </Border>
+        <StackPanel DockPanel.Dock="Bottom" Margin="24,6,24,18">
+            <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
+            <WrapPanel HorizontalAlignment="Right">
+                <Button Content="Cerrar" IsCancel="True" Margin="0,0,8,0"/>
+                <Button Content="Copiar informe" Click="CopyReport" Margin="0,0,8,0"/>
+                <Button Content="Abrir GitHub" Click="OpenDraft" Margin="0,0,8,0"/>
+                <Button Content="Escribir por correo" Click="OpenEmail" Style="{StaticResource PrimaryButton}"/>
+            </WrapPanel>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="24,18,24,4">
+                <Label Target="{Binding ElementName=Kind}" Content="_Motivo" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="Kind" SelectedIndex="0" SelectionChanged="ChangeKind" AutomationProperties.Name="Motivo">
+                    <ComboBoxItem Content="Comunicar un fallo"/>
+                    <ComboBoxItem Content="Proponer una mejora"/>
+                </ComboBox>
+                <Label Target="{Binding ElementName=Subject}" Content="_Asunto" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>
+                <TextBox x:Name="Subject" MaxLength="100" AutomationProperties.Name="Asunto"/>
+                <Label x:Name="Prompt" Target="{Binding ElementName=Details}" Content="¿Qué hiciste, qué esperabas y qué ocurrió?" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>
+                <TextBox x:Name="Details" AcceptsReturn="True" TextWrapping="Wrap" Height="140"
+                         AutomationProperties.LabeledBy="{Binding ElementName=Prompt}"
+                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+                <Border Background="#24263E" BorderBrush="#E94378" BorderThickness="3,0,0,0" Padding="12" Margin="0,16,0,0">
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                        Text="Por correo se abrirá un borrador con el informe, la versión y el modo. Revísalo antes de enviarlo. Si prefieres GitHub, copia el informe y pégalo allí. Las publicaciones de GitHub son públicas. Evita incluir datos personales, rutas o claves."/>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

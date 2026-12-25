@@ -8,7 +8,9 @@ public sealed record TemplatePreset(string Name, string Template, int Start = 1,
 public static class TemplatePresets
 {
     private const string FileName = "Renombra.Plantillas.json";
-    private static readonly string StorePath = Path.Combine(AppContext.BaseDirectory, FileName);
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RaspOdex");
+    private static readonly string StorePath = Path.Combine(Folder, FileName);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -31,7 +33,7 @@ public static class TemplatePresets
     {
         try
         {
-            using var stream = new FileStream(StorePath, FileMode.Open, FileAccess.Read,
+            using var stream = new FileStream(File.Exists(StorePath) ? StorePath : Path.Combine(AppContext.BaseDirectory, FileName), FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete);
             var presets = JsonSerializer.Deserialize<TemplatePreset[]>(stream, JsonOptions)
                 ?? throw new InvalidDataException("El archivo de plantillas está vacío.");
@@ -51,7 +53,7 @@ public static class TemplatePresets
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"No se pudo leer {FileName} en la carpeta de Renombra.", error);
+            throw new IOException($"No se pudo leer {FileName} en la carpeta de datos de RaspOdex.", error);
         }
     }
 
@@ -59,7 +61,8 @@ public static class TemplatePresets
     {
         ArgumentNullException.ThrowIfNull(presets);
         var validated = Validate(presets);
-        var temporaryPath = Path.Combine(AppContext.BaseDirectory, $"{FileName}.{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(Folder);
+        var temporaryPath = Path.Combine(Folder, $"{FileName}.{Guid.NewGuid():N}.tmp");
 
         try
         {
@@ -74,7 +77,7 @@ public static class TemplatePresets
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             throw new IOException(
-                $"No se pudieron guardar las plantillas en {FileName}. Comprueba que puedes escribir en la carpeta de Renombra.",
+                $"No se pudieron guardar las plantillas en {FileName}. Comprueba que puedes escribir en la carpeta de datos de RaspOdex.",
                 error);
         }
         finally

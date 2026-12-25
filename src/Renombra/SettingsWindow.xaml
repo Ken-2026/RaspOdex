@@ -1,0 +1,37 @@
+<Window x:Class="Renombra.SettingsWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Ajustes de RaspOdex" Icon="RaspOdex.ico" Background="{StaticResource Canvas}" Foreground="{StaticResource Ink}"
+ Width="580" Height="610" MinWidth="480" MinHeight="390" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontSize="15">
+ <DockPanel>
+  <Border DockPanel.Dock="Top" Background="{StaticResource Steel}" Padding="24,16">
+   <TextBlock Text="Ajustes" FontWeight="SemiBold" FontSize="23"/>
+  </Border>
+  <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="22,14">
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button Content="Cancelar" IsCancel="True" Margin="0,0,10,0"/>
+    <Button Content="Guardar" Click="Save" IsDefault="True" Style="{StaticResource PrimaryButton}"/>
+   </StackPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+   <StackPanel Margin="24,18">
+    <TextBlock Text="Modo de uso" FontSize="18" FontWeight="SemiBold"/>
+    <Border Background="#1B2B47" CornerRadius="8" Padding="16,12" Margin="0,10,0,18">
+     <StackPanel>
+      <RadioButton x:Name="Simple" Content="Modo sencillo" Foreground="White" FontWeight="SemiBold"/>
+      <TextBlock Text="Muestra las herramientas básicas. Puedes desplegar el resto cuando lo necesites." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="19,4,0,12"/>
+      <RadioButton x:Name="Normal" Content="Modo normal" Foreground="White" FontWeight="SemiBold"/>
+      <TextBlock Text="Deja a la vista todas las reglas, plantillas y opciones de ubicación." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="19,4,0,0"/>
+     </StackPanel>
+    </Border>
+    <TextBlock Text="Archivos y carpetas" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+    <CheckBox x:Name="Folders" Content="Incluir subcarpetas al añadir una carpeta"/>
+    <CheckBox x:Name="Documents" Content="Abrir PDF, DOCX y TXT en Documentos"/>
+    <TextBlock Text="Solo si las dos listas están vacías. Los lotes mixtos se mantienen juntos." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="24,0,0,12" FontSize="13"/>
+    <CheckBox x:Name="Inspector" Content="Mostrar los datos de la foto seleccionada"/>
+    <TextBlock x:Name="SourceHint" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="24,0,0,15" FontSize="13"/>
+    <Button Content="Contactar con el desarrollador" Click="Contact" HorizontalAlignment="Left"/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>

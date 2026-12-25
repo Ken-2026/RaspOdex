@@ -14,10 +14,11 @@ public sealed record FileItem(
     FileMetadata? Metadata = null,
     LocationLookupResult? ResolvedLocation = null,
     DocumentAnalysis? Document = null,
-    PhotoVisionResult? Vision = null);
+    PhotoVisionResult? Vision = null, bool Completed = false, string MoveError = "");
 
 public sealed record FileMetadata(DateTime? DateTaken = null, string Camera = "", int? Width = null, int? Height = null)
 {
+    public DateTimeOffset? EncodedUtc { get; init; }
     public string Make { get; init; } = "";
     public string Lens { get; init; } = "";
     public string Iso { get; init; } = "";
@@ -36,11 +37,15 @@ public static class ExifFields
     [
         new("fecha", "Fecha de captura", metadata =>
             metadata.DateTaken?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ""),
+#if STORE_BUILD
+        new("codificado_utc", "Codificación de vídeo (UTC)", metadata =>
+            metadata.EncodedUtc?.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ""),
+#endif
         new("hora", "Hora de captura", metadata =>
             metadata.DateTaken?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? ""),
         new("dia_semana", "Día de la semana", metadata =>
             metadata.DateTaken?.ToString("dddd", CultureInfo.GetCultureInfo("es-ES")) ?? ""),
-        new("fecha_segura", "Fecha de captura o modificación", metadata =>
+        new("fecha_segura", "Fecha de captura (obligatoria)", metadata =>
             metadata.DateTaken?.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) ?? ""),
         new("camara", "Cámara", metadata => metadata.Camera),
         new("fabricante", "Fabricante", metadata => metadata.Make),
@@ -94,11 +99,13 @@ public sealed record RenameRow(FileItem File, string NewName, RenameStatus Statu
 {
     public string? OutputFolder { get; init; }
     public string Destination => Path.Combine(OutputFolder ?? Path.GetDirectoryName(File.FullPath) ?? "", NewName);
+    [System.Text.Json.Serialization.JsonInclude]
     internal FileStamp? Snapshot { get; init; }
 }
 
 public sealed record RenameMove(string Source, string Destination)
 {
+    [System.Text.Json.Serialization.JsonInclude]
     internal FileStamp? Snapshot { get; init; }
 }
 
@@ -162,6 +169,13 @@ public static class RenameEngine
         {
             cancellationToken.ThrowIfCancellationRequested();
             var file = files[index];
+            if (file.Completed || file.MoveError.Length > 0)
+            {
+                rows.Add(new RenameRow(file, Path.GetFileName(file.FullPath),
+                    file.Completed ? RenameStatus.Unchanged : RenameStatus.Error,
+                    file.Completed ? "Completado" : file.MoveError));
+                continue;
+            }
             try
             {
                 var source = FullFilePath(file.FullPath);
@@ -315,7 +329,7 @@ public static class RenameEngine
                 var field = part.Groups[1].Value.Split(':', 2);
                 var key = field[0].Trim().ToLowerInvariant();
                 var format = field.Length == 2 ? field[1] : null;
-                if (format is not null && key is not ("fecha" or "hora" or "modificado" or "creado"))
+                if (format is not null && key is not ("fecha" or "codificado_utc" or "hora" or "modificado" or "creado"))
                     throw new FormatException($"El campo {{{key}}} no admite un formato.");
 
                 switch (key)
@@ -336,7 +350,8 @@ public static class RenameEngine
                         numberInTemplate = true;
                         return FormatNumber(options, index);
                     case "fecha": return FormatDate(file.Metadata?.DateTaken, format, "fecha de captura");
-                    case "fecha_segura": return FormatDate(file.Metadata?.DateTaken ?? file.Modified, "yyyyMMdd_HHmmss", "fecha");
+                    case "fecha_segura": return FormatDate(file.Metadata?.DateTaken, "yyyyMMdd_HHmmss", "fecha de captura");
+                    case "codificado_utc": return FormatDate(file.Metadata?.EncodedUtc?.UtcDateTime, format, "fecha de codificación de vídeo (UTC)");
                     case "hora": return FormatDate(file.Metadata?.DateTaken, format ?? "HHmmss", "hora de captura");
                     case "modificado": return FormatDate(file.Modified, format, "fecha de modificación");
                     case "creado": return FormatDate(file.Created, format, "fecha de creación");
@@ -541,82 +556,30 @@ public static class RenameEngine
         foreach (var move in normalized)
             CheckDestination(move.Destination, sources);
 
-        var staged = new List<StagedMove>(normalized.Count);
+        if (normalized.Count == 0) return [];
+        using var guard = RenameRecovery.Acquire();
+        var incoming = normalized.ToDictionary(m => m.Destination, m => sources[m.Source], PathComparer);
+        var plan = normalized.Select(move => RenameRecovery.Plan(move, sources, incoming)).ToArray();
+        RenameRecovery.Begin(plan);
         try
         {
-            foreach (var move in normalized)
-            {
-                var temporary = Path.Combine(Path.GetDirectoryName(move.Source)!, $".renombra-{Guid.NewGuid():N}.tmp");
-                var entry = new StagedMove(move, temporary, FileStamp.Open(move.Source));
-                staged.Add(entry);
-                VerifyUnchanged(move.Source, move.Snapshot, FileStamp.Read(entry.Handle, move.Source));
-                File.Move(move.Source, entry.Temporary, overwrite: false);
-                entry.Location = MoveLocation.Temporary;
-            }
-
-            foreach (var entry in staged)
-            {
-                MoveTracked(entry, entry.Temporary, entry.Move.Destination);
-                entry.Location = MoveLocation.Destination;
-            }
-
-            return staged.Select(entry => entry.Move with
-            {
-                Snapshot = FileStamp.Read(entry.Handle, entry.Move.Destination)
-            }).ToArray();
+            foreach (var e in plan)
+                RenameRecovery.Move(e, e.Source, e.Temporary, "stage");
+            foreach (var e in plan)
+                RenameRecovery.Move(e, e.Temporary, e.Destination, "destination");
+            RenameRecovery.Verify(plan, false);
         }
         catch (Exception error) when (IsFileError(error))
         {
-            var recovery = RollBack(staged);
-            var result = recovery.Count == 0
-                ? "Se restauraron los nombres anteriores."
-                : $"Quedaron archivos pendientes de restaurar:{Environment.NewLine}{string.Join(Environment.NewLine, recovery)}";
-            throw new IOException($"El lote no se completó. {error.Message}{Environment.NewLine}{result}", error);
+            try { RenameRecovery.Restore(plan); }
+            catch (Exception recovery)
+            {
+                throw new IOException($"El lote se interrumpió. {error.Message} Recuperación pendiente. {recovery.Message} Registro en {RenameRecovery.JournalPath}", error);
+            }
+            throw new IOException($"El lote no se completó. {error.Message} Se restauraron los nombres anteriores.", error);
         }
-        finally
-        {
-            foreach (var entry in staged)
-                entry.Handle.Dispose();
-        }
-    }
-
-    private static List<string> RollBack(List<StagedMove> staged)
-    {
-        var failures = new List<string>();
-        for (var index = staged.Count - 1; index >= 0; index--)
-        {
-            var entry = staged[index];
-            if (entry.Location == MoveLocation.Destination)
-                Restore(entry, entry.Move.Destination, entry.Temporary, MoveLocation.Temporary, failures);
-        }
-
-        for (var index = staged.Count - 1; index >= 0; index--)
-        {
-            var entry = staged[index];
-            if (entry.Location == MoveLocation.Temporary)
-                Restore(entry, entry.Temporary, entry.Move.Source, MoveLocation.Source, failures);
-        }
-
-        return failures;
-    }
-
-    private static void Restore(StagedMove entry, string from, string to, MoveLocation location, List<string> failures)
-    {
-        try
-        {
-            MoveTracked(entry, from, to);
-            entry.Location = location;
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            failures.Add($"«{from}» → «{entry.Move.Source}». {error.Message}");
-        }
-    }
-
-    private static void MoveTracked(StagedMove entry, string from, string to)
-    {
-        VerifyUnchanged(from, FileStamp.Read(entry.Handle, from), FileStamp.Capture(from));
-        File.Move(from, to, overwrite: false);
+        File.Delete(RenameRecovery.JournalPath);
+        return normalized;
     }
 
     private static void VerifyUnchanged(string path, FileStamp? expected, FileStamp current)
@@ -628,15 +591,7 @@ public static class RenameEngine
     private static bool IsFileError(Exception error) =>
         error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
-    private enum MoveLocation { Source, Temporary, Destination }
 
-    private sealed class StagedMove(RenameMove move, string temporary, SafeFileHandle handle)
-    {
-        public RenameMove Move { get; } = move;
-        public string Temporary { get; } = temporary;
-        public SafeFileHandle Handle { get; } = handle;
-        public MoveLocation Location { get; set; }
-    }
 }
 
 internal readonly record struct FileStamp(uint Volume, ulong FileId, ulong Length, ulong Created, ulong Modified)
@@ -664,6 +619,85 @@ internal readonly record struct FileStamp(uint Volume, ulong FileId, ulong Lengt
         handle.Dispose();
         throw AccessError(path, error);
     }
+
+    // Rename the verified handle itself. A separate path-based File.Move would
+    // allow another process to replace the source between validation and use.
+    internal static void CheckCycle(SafeFileHandle handle, string path, RenameRecovery.Entry entry)
+    {
+        var actual = Read(handle, path);
+        var expected = entry.Stamp;
+        // A crash can occur after the native rename but before creation time is restored.
+        bool inherited = entry.InheritedAt(path) == actual.Created &&
+            (actual with { Created = expected.Created }) == expected;
+        if (actual != expected && !inherited)
+            throw new IOException($"Identidad o fechas distintas en «{path}».");
+        using var borrowed = new SafeFileHandle(handle.DangerousGetHandle(), ownsHandle: false);
+        using var stream = new FileStream(borrowed, FileAccess.Read);
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)) != entry.Digest)
+            throw new IOException($"Contenido distinto en «{path}». Se conserva el registro.");
+        GC.KeepAlive(handle);
+    }
+
+    public static void RenameVerified(string from, string to, RenameRecovery.Entry entry, string phase)
+    {
+        const uint deleteAccess = 0x00010000, readAttributes = 0x80;
+        var expected = entry.Stamp;
+        const uint readDataAndWriteAttributes = 0x80000100;
+        uint access = deleteAccess | readAttributes | (entry.Digest == null ? 0u : readDataAndWriteAttributes);
+        using var handle = CreateFileW(ExtendedPath(from), access, 1, IntPtr.Zero,
+            OpenExisting, OpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) throw AccessError(from, Marshal.GetLastWin32Error());
+        var actual = Read(handle, from);
+        if (entry.Digest != null) CheckCycle(handle, from, entry);
+        else if (actual != expected)
+        {
+            string reason = actual.Volume != expected.Volume || actual.FileId != expected.FileId
+                ? "identificador de archivo" : actual.Created != expected.Created ? "creación" :
+                actual.Length != expected.Length ? "tamaño" : "última modificación";
+            throw new IOException($"Cambió el archivo «{from}» ({reason}). No se moverá.");
+        }
+
+        // FILE_RENAME_INFO: zero flags (never replace), null root, byte count, UTF-16.
+        var name = System.Text.Encoding.Unicode.GetBytes(ExtendedPath(to));
+        int lengthOffset = 2 * IntPtr.Size;
+        var buffer = new byte[lengthOffset + sizeof(int) + name.Length + 2];
+        BitConverter.TryWriteBytes(buffer.AsSpan(lengthOffset), name.Length);
+        name.CopyTo(buffer, lengthOffset + sizeof(int));
+        bool trace = entry.Digest != null && AppDomain.CurrentDomain.FriendlyName == "PrivateBeta";
+        if (trace) Console.WriteLine($"{phase} {Path.GetFileName(from)} -> {Path.GetFileName(to)} before={actual} expected={expected.Created} allowed={entry.InheritedAt(to)}");
+        if (from != to && !SetFileInformationByHandle(handle, 3, buffer, (uint)buffer.Length))
+            throw new IOException($"No se pudo mover «{from}» a «{to}». {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+        if (entry.Digest != null)
+        {
+            var after = Read(handle, to);
+            var named = Capture(to);
+            if (trace) Console.WriteLine($"{phase} after handle={after} path={named}");
+            if (after != named)
+                throw new IOException($"{phase} «{to}» difiere entre identificador y ruta. {after} / {named}");
+            if (after != expected)
+            {
+                var created = expected.Created;
+                if (after.Created != entry.InheritedAt(to) || (after with { Created = created }) != expected)
+                    throw new IOException($"{phase} «{to}» marca inesperada. Actual {after}, prevista {expected}, heredable {entry.InheritedAt(to)}.");
+                if (!SetFileTime(handle, ref created, IntPtr.Zero, IntPtr.Zero))
+                    throw new IOException($"{phase} SetFileTime «{to}» error Win32 {Marshal.GetLastWin32Error()}.");
+                var fixedStamp = Read(handle, to);
+                var fixedPath = Capture(to);
+                if (trace) Console.WriteLine($"{phase} SetFileTime OK handle={fixedStamp} path={fixedPath}");
+                if (fixedStamp != expected || fixedPath != expected)
+                    throw new IOException($"{phase} tras SetFileTime «{to}» {fixedStamp} / {fixedPath}, prevista {expected}.");
+            }
+        }
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool SetFileTime(SafeFileHandle handle, ref ulong created, IntPtr accessed, IntPtr modified);
+
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass,
+        byte[] buffer, uint size);
 
     public static FileStamp Read(SafeFileHandle handle, string path)
     {

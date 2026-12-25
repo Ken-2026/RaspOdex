@@ -40,19 +40,28 @@
         </Grid.RowDefinitions>
 
         <StackPanel>
-        <Border Background="#172345" Padding="22,16">
+        <Border Padding="22,16">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,.3">
+                    <GradientStop Color="#233E65" Offset="0"/>
+                    <GradientStop Color="#121F3B" Offset=".52"/>
+                    <GradientStop Color="#48213F" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
             <DockPanel LastChildFill="True">
-                <Border DockPanel.Dock="Right" Padding="9,5" CornerRadius="5"
-                        VerticalAlignment="Center" Background="#29365D">
-                    <TextBlock x:Name="ExifStatus" Foreground="#DFE6FD" FontSize="12" />
-                </Border>
-                <Border DockPanel.Dock="Left" Background="#515FEC" Width="42" Height="42"
-                        CornerRadius="9" Margin="0,0,12,0">
-                    <Path Data="M3,6 H19 M14,2 L19,6 L14,10 M19,15 H3 M8,11 L3,15 L8,19"
-                          Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
+                <Button DockPanel.Dock="Right" VerticalAlignment="Center" x:Name="SettingsButton" Content="_Ajustes" Click="OpenSettings" Padding="18,7" />
+
+
+
+
+
+
+
+
+
+                <Image DockPanel.Dock="Left" Source="RaspOdex.png" Width="52" Height="52" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality">
+                    <Image.Effect><DropShadowEffect BlurRadius="9" ShadowDepth="4" Opacity=".65"/></Image.Effect>
+                </Image>
                 <StackPanel>
                     <TextBlock Text="RaspOdex" FontSize="24" FontWeight="SemiBold" Foreground="White" />
                     <TextBlock Text="Renombrado masivo de archivos" Foreground="#C1CCED" FontSize="12" />
@@ -60,12 +69,12 @@
             </DockPanel>
         </Border>
 
-        <Border Background="#101C30" Padding="20,8" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+        <Border Background="{StaticResource Weave}" Padding="20,8" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
             <DockPanel x:Name="ModeSelector">
                 <TextBlock Text="Elegir modo:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0" />
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="PhotoModeButton" Content="Fotos y multimedia" Click="OnPhotoMode" Margin="0,0,8,0" />
-                    <Button x:Name="DocumentModeButton" Content="Documentos · PDF y Word" Click="OnDocumentMode" />
+                    <Button x:Name="DocumentModeButton" Content="Documentos" Click="OnDocumentMode" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -73,7 +82,7 @@
         <Border Grid.Row="1" Background="#152138" BorderBrush="{StaticResource Line}"
                 BorderThickness="0,0,0,1" Padding="20,10">
             <DockPanel x:Name="FilesToolbar">
-                <CheckBox DockPanel.Dock="Right" x:Name="SubfoldersCheck" Content="Incluir subcarpetas"
+                <CheckBox Click="RememberFolders" DockPanel.Dock="Right" x:Name="SubfoldersCheck" Content="Incluir subcarpetas"
                           VerticalAlignment="Center" Margin="14,0,0,0"
                           ToolTip="Al añadir una carpeta, también busca archivos en sus subcarpetas." />
                 <WrapPanel>
@@ -82,9 +91,13 @@
                             <MenuItem Header="Añadir archivos" Click="OnAddFiles" />
                             <MenuItem Header="Añadir carpeta" Click="OnAddFolder" />
                             <Separator />
+                            <MenuItem Header="Guardar lote e historial" Click="SaveBatch"/>
+                            <MenuItem Header="Reanudar lote guardado" Click="ResumeBatch"/>
                             <MenuItem Header="Vaciar lista" Click="OnClear" />
                         </MenuItem>
                         <MenuItem Header="_Renombrar" Foreground="{StaticResource Ink}">
+                            <MenuItem Header="Datos de la propuesta" Click="ExplainRow"/>
+                            <MenuItem x:Name="RetryMenu" Header="Reintentar errores" Click="RetryErrors"/>
                             <MenuItem Header="Fecha y nombre" Click="OnUseDateName" />
                             <MenuItem Header="Viaje con país y fecha" Click="OnUseTravelTemplate" />
                             <MenuItem Header="Restablecer reglas" Click="OnResetRules" />
@@ -123,6 +136,13 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="RulesPanel" Margin="16,14">
+                        <Border x:Name="SimpleGuide" Visibility="Collapsed" Background="#243857" CornerRadius="7" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Modo sencillo" FontWeight="SemiBold" FontSize="16"/>
+                                <TextBlock Text="Añade archivos, elige cómo nombrarlos y revisa la vista previa antes de aplicar." TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,8"/>
+                                <CheckBox x:Name="MoreTools" Content="Mostrar opciones avanzadas" Checked="ToggleTools" Unchecked="ToggleTools"/>
+                            </StackPanel>
+                        </Border>
                         <DockPanel Margin="0,0,0,12">
                             <Button DockPanel.Dock="Right" Content="Restablecer" Click="OnResetRules"
                                     Padding="8,3" FontSize="13" />
@@ -130,7 +150,7 @@
                         </DockPanel>
 
                         <Label Content="_Buscar" Target="{Binding ElementName=SearchBox}" Style="{StaticResource FieldLabel}" />
-                        <Menu Background="Transparent" Margin="0,0,0,4">
+                        <Menu x:Name="RegexTools" Background="Transparent" Margin="0,0,0,4">
                             <MenuItem Header="Insertar patrón de búsqueda ▾" Foreground="{StaticResource Ink}">
                                 <MenuItem Header="^  — Inicio del nombre" Tag="^" Click="OnRegexInsert" />
                                 <MenuItem Header="$  — Final del nombre" Tag="$" Click="OnRegexInsert" />
@@ -142,7 +162,7 @@
                         <TextBox x:Name="SearchBox" AutomationProperties.Name="Buscar" TextChanged="OnRuleChanged" Margin="0,0,0,9" />
                         <Label Content="Reempla_zar por" Target="{Binding ElementName=ReplacementBox}" Style="{StaticResource FieldLabel}" />
                         <TextBox x:Name="ReplacementBox" AutomationProperties.Name="Reemplazar por" TextChanged="OnRuleChanged" Margin="0,0,0,10" />
-                        <UniformGrid Columns="1" Margin="0,0,0,2">
+                        <UniformGrid x:Name="SearchTools" Columns="1" Margin="0,0,0,2">
                             <CheckBox x:Name="RegexCheck" Content="Expresión regular" Click="OnRuleClick" />
                             <CheckBox x:Name="MatchCaseCheck" Content="Distinguir mayús." Click="OnRuleClick"
                                       ToolTip="Distinguir mayúsculas y minúsculas al buscar." />
@@ -155,18 +175,21 @@
                         <StackPanel x:Name="VisionControls">
                         <Border Height="1" Background="{StaticResource Line}" Margin="0,7,0,12" />
                         <TextBlock Text="Reconocer contenido de fotos" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
-                        <TextBlock Text="Una IA local propone palabras para lo que ve, incluso sin EXIF. Revísalas: puede equivocarse. JPG, PNG, BMP y TIFF."
+                        <TextBlock Text="Una IA local propone palabras para lo que ve, incluso sin EXIF. Revísalas: puede equivocarse. JPG, PNG, BMP, TIFF, WebP y HEIC con códec de Windows."
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8" />
+                        <CheckBox x:Name="PhotoLarge" Content="Visión local · Qwen 2B" ToolTip="Requiere modelo 2B y proyector en IA/vision-2b. No descarga archivos." />
                         <CheckBox x:Name="PhotoGemini" Content="Usar Gemini en línea" ToolTip="Envía una miniatura a Google tras pedirte confirmación." />
-                        <CheckBox x:Name="PhotoReadText" Content="Añadir texto visible (OCR)" ToolTip="Usa Tesseract y puede incluir en el nombre palabras que aparezcan en la imagen." />
-                        <Button Content="Preparar IA visual…" Click="OnPrepareVision" Margin="0,0,0,7" />
+                        <CheckBox x:Name="DetectScans" Content="Detectar documentos en fotos" ToolTip="Solo en modo local. Busca tipos de documento mediante OCR y propone tipo y fecha. Si no reconoce un documento, analiza la imagen." />
+                        <CheckBox x:Name="PhotoReadText" Content="Añadir texto visible (OCR)" ToolTip="Usa OCR y puede incluir en el nombre palabras que aparezcan en la imagen." />
+                        <Button x:Name="PreparePhotoButton" Content="Preparar IA visual…" Click="OnPrepareVision" Margin="0,0,0,7" />
                         <Button Content="Analizar imágenes" Click="OnAnalyzePhotos" Margin="0,0,0,7" />
+                        <Button Content="Tratar como documento" Click="TreatAsDocument" Margin="0,0,0,7"/>
                         <Button Content="Editar propuesta seleccionada…" Click="OnEditPhotoDescription" Margin="0,0,0,9" />
                         </StackPanel>
                         <StackPanel x:Name="DocumentControls" Visibility="Collapsed">
                         <Border Height="1" Background="{StaticResource Line}" Margin="0,7,0,12" />
-                        <TextBlock Text="Documentos · PDF y Word" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
-                        <TextBlock Text="Analiza hasta las 3 primeras páginas de cada PDF o el texto de un DOCX. El nombre es una sugerencia: revísala antes de renombrar."
+                        <TextBlock Text="Documentos" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock Text="Analiza las páginas elegidas de cada PDF, archivos DOCX y TXT o imágenes con texto. El nombre es una sugerencia: revísala antes de renombrar."
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8" />
                         <TextBlock Text="Prioridad para el nombre" FontWeight="SemiBold" Margin="0,0,0,4" />
                         <CheckBox x:Name="DocOrg" Content="1. Organismo o empresa" IsChecked="True" />
@@ -177,12 +200,18 @@
                         <CheckBox x:Name="DocId" Content="6. DNI, NIE o NIF" ToolTip="Desmarcado por privacidad; actívalo solo si quieres incluirlo en el nombre." />
                         <CheckBox x:Name="DocDate" Content="7. Fecha del documento" />
                         <CheckBox x:Name="DocGemini" Content="Usar Gemini en línea" ToolTip="Envía el texto extraído a Google tras pedirte confirmación." />
-                        <CheckBox x:Name="DocAi" Content="Usar IA local, si está disponible" IsChecked="True" ToolTip="Analiza el texto en este ordenador. Si no está disponible, se usan reglas locales." />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <TextBlock Text="PDF · páginas" Margin="0,0,10,0"/>
+                            <TextBox x:Name="FirstPage" Width="54" Text="1" MaxLength="5" AutomationProperties.Name="Primera página"/>
+                            <TextBlock Text="a" Margin="8,0"/>
+                            <TextBox x:Name="LastPage" Width="54" Text="3" MaxLength="5" AutomationProperties.Name="Última página"/>
+                        </StackPanel>
+                        <CheckBox x:Name="DocAi" Content="Usar IA local, si está disponible" IsChecked="False" ToolTip="Analiza el texto en este ordenador. Si no está disponible, se usan reglas locales." />
                         <ComboBox x:Name="DocModel" SelectedIndex="0" Margin="0,3,0,3" ToolTip="El modelo ligero ocupa menos memoria. Hay que instalar por separado el modelo elegido.">
                             <ComboBoxItem Content="IA equilibrada · 1,7B" />
                             <ComboBoxItem Content="IA ligera · 0,6B" />
                         </ComboBox>
-                        <Button Content="Preparar o instalar IA…" Click="OnPrepareLocalAi" Margin="0,2,0,7"
+                        <Button x:Name="PrepareDocButton" Content="Preparar o instalar IA…" Click="OnPrepareLocalAi" Margin="0,2,0,7"
                                 ToolTip="Instala Ollama si es necesario y descarga el modelo elegido. Requiere Internet." />
                         <TextBlock Text="Los cambios se aplican al volver a analizar. También puedes ajustar cada documento por separado."
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,4,0,7" />
@@ -192,11 +221,11 @@
                                 ToolTip="Revisa y elige los datos detectados para un documento concreto." />
                         </StackPanel>
                         <Label Content="_Plantilla" Target="{Binding ElementName=TemplateBox}" Style="{StaticResource FieldLabel}" />
-                        <Button x:Name="PhotoAutomaticButton" Content="Automático · fecha y nombre" Click="OnAutomatic" Style="{StaticResource PrimaryButton}"
-                                ToolTip="Usa fecha y hora de captura, o de modificación si falta; añade un número solo para resolver coincidencias." Margin="0,0,0,7" />
+                        <Button x:Name="PhotoAutomaticButton" Content="Automático · captura y nombre" Click="OnAutomatic" Style="{StaticResource PrimaryButton}"
+                                ToolTip="Requiere fecha de captura. Si falta, selecciona explícitamente otra fecha." Margin="0,0,0,7" />
                         <CheckBox x:Name="UniqueCheck" Content="Evitar nombres repetidos" Click="OnRuleClick"
                                   ToolTip="Añade _001, _002… si el nombre ya existe o se repite en el lote." />
-                        <TextBlock Text="Crea el nombre pulsando los campos en el orden que prefieras. Se separan automáticamente con guiones bajos."
+                        <StackPanel x:Name="OutputTools">                        <TextBlock Text="Crea el nombre pulsando los campos en el orden que prefieras. Se separan automáticamente con guiones bajos."
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8" />
                         <Label Content="Carpeta de salida" Style="{StaticResource FieldLabel}" />
                         <DockPanel Margin="0,0,0,4">
@@ -213,10 +242,10 @@
                             <ComboBox x:Name="PresetBox" AutomationProperties.Name="Plantillas guardadas y de ejemplo"
                                       SelectionChanged="OnPresetChanged" DisplayMemberPath="Name"
                                       ToolTip="Selecciona una plantilla guardada o de ejemplo." />
-                        </DockPanel>
+                        </DockPanel></StackPanel>
                         <TextBox x:Name="TemplateBox" AutomationProperties.Name="Plantilla" TextChanged="OnRuleChanged"
                                  ToolTip="Ejemplo: {fecha:yyyyMMdd}_{nombre}_{n}" Margin="0,0,0,7" />
-                        <Menu Background="Transparent" Margin="0,0,0,7">
+                        <Menu x:Name="FieldTools" Background="Transparent" Margin="0,0,0,7">
                             <MenuItem Header="Añadir campo explicado ▾" Foreground="{StaticResource Ink}">
                                 <MenuItem Header="Nombre original — nombre sin extensión" Tag="{}{nombre}" Click="OnFieldMenu" />
                                 <MenuItem x:Name="VisionTokenMenu" Header="Imagen — propuesta del análisis visual" Tag="{}{imagen}" Click="OnFieldMenu" />
@@ -247,6 +276,7 @@
                                 <MenuItem Header="Número correlativo" Tag="{}{n}" Click="OnFieldMenu" />
                             </MenuItem>
                         </Menu>
+                        <StackPanel x:Name="MetadataTools">
                         <WrapPanel x:Name="PhotoQuickFields" Margin="0,0,0,3">
                             <Button Content="Nombre" Tag="{}{nombre}" Style="{StaticResource TokenButton}" Click="OnToken"
                                     ToolTip="Nombre tras buscar y reemplazar, sin extensión." />
@@ -319,7 +349,7 @@
                             </StackPanel>
                         </Expander>
 
-                        </StackPanel>
+                        </StackPanel></StackPanel>
                         <Border Height="1" Background="{StaticResource Line}" Margin="0,6,0,12" />
                         <Label Content="_Mayúsculas y minúsculas" Target="{Binding ElementName=CaseBox}" Style="{StaticResource FieldLabel}" />
                         <ComboBox x:Name="CaseBox" AutomationProperties.Name="Mayúsculas y minúsculas"
@@ -420,12 +450,10 @@
                     <Border Grid.Row="1" x:Name="EmptyState" Margin="13" BorderThickness="1"
                             BorderBrush="#35435E" CornerRadius="8" Background="#101C30">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20">
-                            <Border Background="#283D69" Width="54" Height="54" CornerRadius="13" Margin="0,0,0,12">
-                                <Path Data="M1,6 H8 L10,9 H24 V22 H1 Z M12,12 V19 M8,15.5 H16"
-                                      Stroke="{StaticResource Accent}" StrokeThickness="1.7"
-                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                            <Image Source="Folder3D.png" Width="112" Height="112" Margin="0,0,0,16"
+                                   RenderOptions.BitmapScalingMode="HighQuality">
+                                <Image.Effect><DropShadowEffect BlurRadius="15" ShadowDepth="7" Opacity=".7"/></Image.Effect>
+                            </Image>
                             <TextBlock Text="Arrastra archivos o carpetas aquí" FontSize="17" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
                             <TextBlock Text="Verás los nombres nuevos antes de aplicarlos."
@@ -482,12 +510,31 @@
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <Button x:Name="UndoButton" Content="Deshacer" Click="OnUndo" Margin="0,0,8,0"
                             ToolTip="Revierte la última tanda de esta sesión." />
+                    <ComboBox x:Name="ScopeBox" Style="{StaticResource BatchScope}" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="ScopeChanged">
+                        <ComboBoxItem Content="Todas las listas"/>
+                        <ComboBoxItem Content="Solo las seleccionadas"/>
+                        <ComboBoxItem Content="Sin identificar"/>
+                    </ComboBox>
                     <Button x:Name="ApplyButton" Content="Renombrar" Click="OnApply"
                             Style="{StaticResource PrimaryButton}" MinWidth="130" />
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Foreground="{StaticResource Muted}" Margin="0,0,15,0"
                            TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
+        </Border>
+        <Border x:Name="ProgressCard" Grid.Row="2" Panel.ZIndex="20" Visibility="Collapsed"
+                VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                Background="{StaticResource Steel}" BorderBrush="#637DA1" BorderThickness="1"
+                Margin="20" Padding="20,14" CornerRadius="14" Width="380">
+            <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="8" Opacity=".6"/></Border.Effect>
+            <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                    <Button DockPanel.Dock="Right" Content="Cancelar" Click="CancelAnalysis" Padding="7,3"/>
+                    <TextBlock x:Name="ProgressLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                </DockPanel>
+                <ProgressBar x:Name="BatchProgress" Height="6" Margin="0,12,0,0" Background="#101C30"
+                             Foreground="{StaticResource Accent}" BorderThickness="0"/>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>
