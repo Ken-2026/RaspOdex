@@ -37,3 +37,15 @@ dotnet build src/Renombra -c Release -p:StoreBuild=true
 La propiedad opcional de MSBuild `SupportEmail` configura el destinatario del correo. Su valor queda incorporado al ensamblado. Los modelos locales, el motor de inferencia y los datos geográficos se distribuyen por separado. El script de empaquetado espera las carpetas IA y data dentro de Entrega.
 
 El auxiliar experimental de selección múltiple para el menú clásico de Windows está en `packaging/Menu.cs`. Se utiliza como RaspOdexMenu.exe y requiere un registro independiente del menú por usuario. La compilación de la aplicación no instala esa integración.
+
+## Instalador de escritorio
+
+Consulta la [guía de instalación y el aviso sobre la falta de firma digital](INSTALACION.md). El instalador de escritorio añade el auxiliar del menú junto al ejecutable y ofrece registrar la integración por usuario. El empaquetado MSIX es independiente.
+
+Para generar el instalador, utiliza PowerShell 7, Inno Setup 7 y una carpeta de recursos que contenga exclusivamente los directorios IA y data preparados para distribución. Revisa las licencias y el contenido de ambos antes de distribuir el paquete.
+
+```powershell
+./packaging/Installer.ps1 -Compiler "C:\ruta\ISCC.exe" -Assets "C:\ruta\recursos"
+```
+
+La prueba local de instalación silenciosa en una carpeta separada verificó los 457 archivos por SHA-256, el acceso de Inicio, la apertura de dos documentos con el auxiliar y la desinstalación. Queda por probar el asistente interactivo, la creación de los accesos opcionales en una cuenta nueva, la actualización y un Windows limpio.

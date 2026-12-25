@@ -1,5 +1,8 @@
 # RaspOdex
 
+> [!WARNING]
+> **RaspOdex todavía no tiene firma digital.** Windows puede mostrar «Editor desconocido» o bloquear la aplicación. Si se abre con normalidad, deja la seguridad como está. [Qué hacer si Windows bloquea RaspOdex](docs/INSTALACION.md#si-windows-bloquea-raspodex).
+
 > **Rama de desarrollo:** los modos de análisis visual y de documentos de esta rama son experimentales. La versión descargable y probada para fotos sigue siendo [1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0). Consulta [el estado de las pruebas](docs/ESTADO-IA-EXPERIMENTAL.md) antes de ejecutar este código.
 
 ## Novedades de la beta 1.5.0-beta.3

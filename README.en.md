@@ -1,5 +1,8 @@
 # RaspOdex
 
+> [!WARNING]
+> **RaspOdex is not digitally signed yet.** Windows may display an unknown publisher warning or block the app. Keep your protections enabled. See [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
+
 ![RaspOdex illustration: a blue folder with its raspberry emblem and photographs](docs/imagenes/raspodex-portada.png)
 
 **Give your photos names that help you find them again.**

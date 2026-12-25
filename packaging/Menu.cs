@@ -45,7 +45,7 @@ class Selection {
      Thread.Sleep(180);
     }
    }
-   string exe=@"C:\Program Files\RaspOdex\RaspOdex.exe";
+   string exe=Path.Combine(dir,"RaspOdex.exe");
    if(args.Length+exe.Length+4>=32767) throw new Exception("La selección supera el límite de Windows. Divide los archivos en lotes más pequeños.");
    Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)});
   } catch(Exception ex){MessageBox.Show(ex.Message,"Renombrar con RaspOdex");}
