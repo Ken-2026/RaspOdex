@@ -3,7 +3,14 @@
 > [!WARNING]
 > **RaspOdex todavía no tiene firma digital.** Windows puede mostrar «Editor desconocido» o bloquear la aplicación. Si se abre con normalidad, deja la seguridad como está. [Qué hacer si Windows bloquea RaspOdex](docs/INSTALACION.md#si-windows-bloquea-raspodex).
 
-> **Rama de desarrollo:** los modos de análisis visual y de documentos de esta rama son experimentales. La versión descargable y probada para fotos sigue siendo [1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0). Consulta [el estado de las pruebas](docs/ESTADO-IA-EXPERIMENTAL.md) antes de ejecutar este código.
+## Descargas para Windows x64
+
+- **[Descargar versión estable 1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0)** — paquete ZIP, recomendado para el renombrado de fotografías.
+- **[Descargar última beta 1.5.0-beta.3](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.5.0-beta.3)** — instalador EXE con OCR, reconocimiento de imágenes y recuperación de lotes. Versión experimental; prueba primero con copias.
+
+[Ver todas las versiones](https://github.com/Ken-2026/RaspOdex/releases)
+
+> **Rama de desarrollo:** los modos de análisis visual y de documentos de esta rama son experimentales. Consulta [el estado de las pruebas](docs/ESTADO-IA-EXPERIMENTAL.md) antes de ejecutar este código.
 
 ## Novedades de la beta 1.5.0-beta.3
 
@@ -13,7 +20,7 @@ En **Ajustes** puedes elegir el modo sencillo o normal y guardar tus preferencia
 
 **Tus fotos tienen una historia. Dales un nombre que te ayude a encontrarlas.**
 
-[English](README.en.md) · [Descargar para Windows](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0) · [Guía de uso](GUIA.md)
+[English](README.en.md) · [Guía de uso](GUIA.md)
 
 ¿Has buscado una foto en tu galería y solo has encontrado nombres como `IMG_4812`? RaspOdex te ayuda a identificar muchas fotografías a la vez, incorporando información como el lugar y la fecha a sus nombres. Así podrás buscarlas por esas palabras en el Explorador o en una galería que permita buscar por nombre de archivo.
 
@@ -31,9 +38,11 @@ Por ejemplo, con el lugar elegido `Viaje` y la fecha de captura, la plantilla pu
 IMG_1001.jpg  →  Viaje_20240203_IMG_1001.jpg
 ```
 
-## Descargar y empezar
+## Descargar y empezar con la versión estable
 
-1. Descarga el paquete completo para **Windows x64** desde [las versiones de RaspOdex](https://github.com/Ken-2026/RaspOdex/releases).
+Si prefieres la beta, descarga el instalador EXE desde la [página de la beta](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.5.0-beta.3) y sigue sus instrucciones de instalación.
+
+1. Descarga el paquete ZIP completo para **Windows x64** desde [la versión estable 1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0).
 2. Extrae **todo el ZIP** a una carpeta donde tengas permisos de escritura. Mantén juntas sus carpetas `tools` y `data`.
 3. Abre `RaspOdex.exe`. El paquete completo incluye el entorno de .NET, ExifTool y el índice local de GeoNames; no necesitas instalarlos por separado.
 4. Añade unas copias de fotos para probar. Elige **Automático · fecha y nombre** o construye una plantilla y revisa la columna **Nuevo nombre**. Los archivos solo cambian cuando pulsas **Renombrar**.
