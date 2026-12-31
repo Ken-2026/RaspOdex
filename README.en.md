@@ -10,6 +10,8 @@
 
 [View all releases](https://github.com/Ken-2026/RaspOdex/releases)
 
+**🔔 Get notified about new releases.** Sign in to GitHub and, on the [project page](https://github.com/Ken-2026/RaspOdex), select **Watch → Custom → Releases → Apply**. You will receive release notifications according to your notification preferences, without following all project activity. [Learn how to configure notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-subscriptions-for-activity-on-github/viewing-your-subscriptions).
+
 ![RaspOdex illustration: a blue folder with its raspberry emblem and photographs](docs/imagenes/raspodex-portada.png)
 
 **Give your photos names that help you find them again.**
