@@ -3,11 +3,18 @@
 > [!WARNING]
 > **RaspOdex is not digitally signed yet.** Windows may display an unknown publisher warning or block the app. Keep your protections enabled. See [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
 
+## Downloads for Windows x64
+
+- **[Download stable version 1.4.0](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0)** — ZIP package, recommended for photo renaming.
+- **[Download latest beta 1.5.0-beta.3](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.5.0-beta.3)** — EXE installer with OCR, image recognition and batch recovery. Experimental; test with copies first.
+
+[View all releases](https://github.com/Ken-2026/RaspOdex/releases)
+
 ![RaspOdex illustration: a blue folder with its raspberry emblem and photographs](docs/imagenes/raspodex-portada.png)
 
 **Give your photos names that help you find them again.**
 
-[Español](README.md) · [Download for Windows](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0) · [User guide in Spanish](GUIA.md)
+[Español](README.md) · [User guide in Spanish](GUIA.md)
 
 RaspOdex is a free, open-source Windows application for renaming photos in batches. Use dates, camera metadata, a place you enter, or an approximate location derived from GPS metadata to make filenames easier to search.
 
@@ -19,7 +26,9 @@ RaspOdex is a free, open-source Windows application for renaming photos in batch
 IMG_1001.jpg  →  Viaje_20240203_IMG_1001.jpg
 ```
 
-## Get started
+## Get started with the stable version
+
+For the beta, download the EXE installer from the [beta release page](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.5.0-beta.3) and follow its installation instructions.
 
 1. Download **RaspOdex-1.4.0-Windows-x64-completo.zip** from the [1.4.0 release](https://github.com/Ken-2026/RaspOdex/releases/tag/v1.4.0).
 2. Extract the entire ZIP to a writable folder, keeping `tools` and `data` together.
