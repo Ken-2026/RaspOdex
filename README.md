@@ -10,6 +10,8 @@
 
 [Ver todas las versiones](https://github.com/Ken-2026/RaspOdex/releases)
 
+**🔔 Recibe avisos de nuevas versiones.** Inicia sesión en GitHub y, en la [página del proyecto](https://github.com/Ken-2026/RaspOdex), abre **Watch → Custom → Releases → Apply** (en español: Seguir → Personalizar → Publicaciones → Aplicar). Recibirás los avisos de nuevas publicaciones según tus preferencias de notificaciones, sin seguir todas las actividades del proyecto. [Cómo configurar los avisos](https://docs.github.com/es/subscriptions-and-notifications/how-tos/managing-subscriptions-for-activity-on-github/viewing-your-subscriptions).
+
 > **Rama de desarrollo:** los modos de análisis visual y de documentos de esta rama son experimentales. Consulta [el estado de las pruebas](docs/ESTADO-IA-EXPERIMENTAL.md) antes de ejecutar este código.
 
 ## Novedades de la beta 1.5.0-beta.3
